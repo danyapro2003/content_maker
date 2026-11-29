@@ -23,7 +23,11 @@ def segment_filter(index, analysis, folder, prefix):
                 commands.append(f"{frame/FPS:.3f} crop@face{index} x (iw-ow)*{fraction};")
                 last = fraction
     base = f"[{index}:v:0]setpts=PTS-STARTPTS,fps={FPS}"
-    wide = "scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1"
+    wide = (f"split[bgsrc{index}][fgsrc{index}];"
+            f"[bgsrc{index}]scale=1080:1920:force_original_aspect_ratio=increase,"
+            f"crop=1080:1920,gblur=sigma=20[bg{index}];"
+            f"[fgsrc{index}]scale=1080:1920:force_original_aspect_ratio=decrease[fg{index}];"
+            f"[bg{index}][fg{index}]overlay=(W-w)/2:(H-h)/2,setsar=1")
     dest = f"[vp{index}];"
     if not commands:
         return base + "," + wide + dest

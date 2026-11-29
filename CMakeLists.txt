@@ -9,14 +9,16 @@ set(CMAKE_AUTORCC ON)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Widgets Network)
-find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Widgets Network)
+find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Widgets Network Multimedia MultimediaWidgets Concurrent)
+find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Widgets Network Multimedia MultimediaWidgets Concurrent)
 
 set(PROJECT_SOURCES
         main.cpp
         mainwindow.cpp
         mainwindow.h
         mainwindow.ui
+        runbrowser.h runbrowser.cpp projectlibrary.h projectlibrary.cpp
+        publishpage.h publishpage.cpp
 )
 
 if(${QT_VERSION_MAJOR} GREATER_EQUAL 6)
@@ -58,7 +60,7 @@ else()
     endif()
 endif()
 
-target_link_libraries(content_clipper PRIVATE Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Network)
+target_link_libraries(content_clipper PRIVATE Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Network Qt${QT_VERSION_MAJOR}::Multimedia Qt${QT_VERSION_MAJOR}::MultimediaWidgets Qt${QT_VERSION_MAJOR}::Concurrent)
 
 # Preserve timestamps of unchanged scripts: they are dependencies of the ASR cache.
 add_custom_command(TARGET content_clipper POST_BUILD
@@ -100,14 +102,17 @@ if(CONTENT_CLIPPER_BUILD_TESTS)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_executable(test_stories3 tests/test_stories3.cpp tests/test_eventindex.cpp tests/test_storyprotocol.cpp tests/test_storyrunstore.cpp tests/test_storytimeline.cpp tests/test_storycontext.cpp tests/replay_v3_run.cpp tests/live_v3_run.cpp
         appsettings.cpp llmclient.cpp llmtransport.cpp storynarrative.cpp storytypes.h storyprotocol.cpp storyprotocol.h storyrunstore.cpp storyrunstore.h storytimeline.cpp storytimeline.h storycontext.cpp storycontext.h eventindex.cpp s3cache.cpp stories3runner.cpp stories3pipeline.cpp
-        pipelinemanager.cpp mediaextractor.cpp metadataparser.cpp whisperrunner.cpp
+        pipelinemanager.cpp projectlibrary.cpp mediaextractor.cpp metadataparser.cpp whisperrunner.cpp
         cliprenderer.cpp srtutils.cpp subtitlecomposer.cpp )
     target_include_directories(test_stories3 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     set_target_properties(test_stories3 PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tests")
     target_compile_definitions(test_stories3 PRIVATE CLIPPER_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
-    target_link_libraries(test_stories3 PRIVATE Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Network)
+    target_link_libraries(test_stories3 PRIVATE Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Network Qt${QT_VERSION_MAJOR}::Multimedia Qt${QT_VERSION_MAJOR}::MultimediaWidgets Qt${QT_VERSION_MAJOR}::Concurrent)
     add_test(NAME stories3 COMMAND test_stories3 ${Python3_EXECUTABLE})
     add_test(NAME transcript_v3 COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_transcript_v3.py)
+    if(WIN32)
+        add_test(NAME publish_queue COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_publish_queue.py)
+    endif()
     add_executable(test_llmtransport tests/test_llmtransport.cpp llmtransport.cpp s3cache.cpp)
     target_include_directories(test_llmtransport PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     set_target_properties(test_llmtransport PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tests")

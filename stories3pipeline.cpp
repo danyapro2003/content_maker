@@ -143,7 +143,7 @@ void Stories3Pipeline::start(const QString& videoPath, const MediaInfo& info,
     m_phrases.clear();
 
     const AppSettings& s = AppSettings::instance();
-    emit logMessage(QString("Пересказ 3.0: движок ASR %1, карта музыки %2, диаризация %3")
+    emit logMessage(QString("Пересказ V5: движок ASR %1, карта музыки %2, диаризация %3")
                         .arg(s3AsrEngineName(int(s.s3AsrEngine)))
                         .arg(s3AudioMapEngineName(int(s.s3AudioMapEngine)))
                         .arg(s3DiarEngineName(int(s.s3DiarEngine))));
@@ -156,7 +156,7 @@ void Stories3Pipeline::runAudioMapOrSkip()
     const AppSettings& s = AppSettings::instance();
 
     if (s.s3AudioMapEngine == AppSettings::AudioMapEngine::Off) {
-        emit logMessage("Пересказ 3.0: карта музыки отключена.");
+        emit logMessage("Пересказ V5: карта музыки отключена.");
         runAsr();
         return;
     }
@@ -169,7 +169,7 @@ void Stories3Pipeline::runAudioMapOrSkip()
         return;
     }
 
-    emit logMessage("Пересказ 3.0: строю карту аудио (где речь, где музыка)...");
+    emit logMessage("Пересказ V5: строю карту аудио (где речь, где музыка)...");
     m_runner.runAudioMap(m_wavPath, m_audioMapJson);
 }
 
@@ -184,7 +184,7 @@ void Stories3Pipeline::runAsr()
         return;
     }
 
-    emit logMessage(QString("Пересказ 3.0: транскрибация чанками по %1 с "
+    emit logMessage(QString("Пересказ V5: транскрибация чанками по %1 с "
                             "(изоляция чанков = защита от зацикливания)...")
                         .arg(s.s3ChunkSec, 0, 'f', 0));
 
@@ -212,7 +212,7 @@ void Stories3Pipeline::runReviewOrDiarize()
     const AppSettings& s = AppSettings::instance();
 
     // Отчёт качества — в лог
-    emit logMessage(QString("Пересказ 3.0: слов %1, уникальных %2, растянутых %3, "
+    emit logMessage(QString("Пересказ V5: слов %1, уникальных %2, растянутых %3, "
                             "повторов чанков %4")
                         .arg(m_quality.value("n_words").toInt())
                         .arg(m_quality.value("unique_ratio").toDouble(), 0, 'f', 3)
@@ -252,7 +252,7 @@ void Stories3Pipeline::runReviewOrDiarize()
         return "parakeet-v3";
     };
 
-    emit logMessage(QString("Пересказ 3.0: ревизор (%1) проверяет весь фильм "
+    emit logMessage(QString("Пересказ V5: ревизор (%1) проверяет весь фильм "
                             "чанками по %2 с...")
                         .arg(s3AsrEngineName(int(s.s3ReviewEngine)))
                         .arg(s.s3ReviewChunkSec, 0, 'f', 0));
@@ -280,10 +280,10 @@ void Stories3Pipeline::runDiarizeOrMerge()
     }
 
     if (s.s3DiarEngine == AppSettings::DiarEngine::SherpaOnnx) {
-        emit logMessage("Пересказ 3.0: диаризация sherpa-onnx (без HF-токена)...");
+        emit logMessage("Пересказ V5: диаризация sherpa-onnx (без HF-токена)...");
         m_runner.runDiarizeSherpa(m_wavPath, m_diarJson, s.s3DiarThreshold, s.s3DiarThreads);
     } else {
-        emit logMessage("Пересказ 3.0: диаризация pyannote...");
+        emit logMessage("Пересказ V5: диаризация pyannote...");
         m_runner.runDiarizePyannote(m_wavPath, m_diarJson, s.pyannoteModel, s.hfToken);
     }
 }
@@ -298,7 +298,7 @@ void Stories3Pipeline::runMerge()
         return;
     }
 
-    emit logMessage("Пересказ 3.0: сшиваю транскрипт (фразы, спикеры, маркеры музыки)...");
+    emit logMessage("Пересказ V5: сшиваю транскрипт (фразы, спикеры, маркеры музыки)...");
     m_runner.runMerge(m_wordsJson, m_speechSrt, m_packedMd, m_cleanWordsJson,
                       m_haveAudioMap ? m_audioMapJson : QString(),
                       m_haveDiar ? m_diarJson : QString(),
@@ -318,7 +318,7 @@ void Stories3Pipeline::startLlm()
 
     const QString packed = StoryNarrative::packedTranscript(phrases);
 
-    emit logMessage(QString("Пересказ 3.0: транскрипт для LLM — %1 фраз, %2 символов.")
+    emit logMessage(QString("Пересказ V5: транскрипт для LLM — %1 фраз, %2 символов.")
                         .arg(phrases.size())
                         .arg(packed.size()));
 
@@ -404,5 +404,5 @@ void Stories3Pipeline::onRunnerFailed(S3Stage stage, const QString& error)
     case S3Stage::Merge:          name = "сшивка"; break;
     default:                      name = "шаг"; break;
     }
-    emit failed(QString("Пересказ 3.0 (%1): %2").arg(name, error));
+    emit failed(QString("Пересказ V5 (%1): %2").arg(name, error));
 }

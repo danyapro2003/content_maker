@@ -4,6 +4,10 @@
 #include <QMainWindow>
 #include "pipelinemanager.h"
 
+class RunBrowser;
+class QLabel;
+class QPlainTextEdit;
+class QPushButton;
 class QLineEdit;
 class QComboBox;
 class QCheckBox;
@@ -23,6 +27,11 @@ class MainWindow : public QMainWindow
 public:
     explicit MainWindow(QWidget *parent = nullptr);
     ~MainWindow() override;
+    void openResult(const QString& path);
+protected:
+    void dragEnterEvent(QDragEnterEvent* event) override;
+    void dropEvent(QDropEvent* event) override;
+
 
 private slots:
     void on_browse_file_pb_clicked();
@@ -36,8 +45,20 @@ private:
     void loadSettingsToUi();
     void saveSettingsFromUi();
     void appendLog(const QString& msg);
-    void fillClipsTable(const QList<Highlight>& clips);
-    void fillStoriesTable(const QList<StoryClip>& stories);
+    RunBrowser* browser = nullptr;
+    QLabel* stageLabel = nullptr;
+    QPlainTextEdit* logView = nullptr;
+    QPushButton* logToggle = nullptr;
+    QPushButton* logFolder = nullptr;
+    QString logPath;
+    QString activeSource;
+    bool queueRunning = false;
+    QWidget* runOptions = nullptr;
+    QPushButton* runOptionsToggle = nullptr;
+    QCheckBox* runRu = nullptr;
+    QCheckBox* runEn = nullptr;
+    QSpinBox* runMin = nullptr;
+    QSpinBox* runMax = nullptr;
 
     Ui::MainWindow *ui;
     PipelineManager* Manager;

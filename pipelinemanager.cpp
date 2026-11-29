@@ -4,6 +4,7 @@
 #include "s3cache.h"
 #include "subtitlecomposer.h"
 #include "appsettings.h"
+#include "projectlibrary.h"
 #include "storytimeline.h"
 #include <QFile>
 #include <QCoreApplication>
@@ -175,8 +176,22 @@ void PipelineManager::startPipeline(const QString& path)
     QDir().mkpath(m_runLogDirectory);
     m_fileResult.logDirectory = m_runLogDirectory;
     const auto runId = QFileInfo(m_runLogDirectory).fileName();
-    m_runOutputDirectory = isNarrativeMode() ? outDir + "/runs/" + runId : outDir;
-    m_renderTempDirectory = isNarrativeMode() ? tempDir + "/runs/" + runId : tempDir;
+    m_runOutputDirectory = outDir + "/runs/" + runId;
+    if (!m_projectLibrary.isEmpty()) {
+        const auto project = ProjectLibrary::ensureProject(m_projectLibrary, currentFilePath);
+        const auto category = ProjectLibrary::category(isNarrativeMode());
+        m_runOutputDirectory = project.isEmpty() ? QString{} : QDir(project).filePath(category + "/" + runId);
+        if (m_runOutputDirectory.isEmpty() || !QDir().mkpath(m_runOutputDirectory)) {
+            m_runOutputDirectory.clear();
+            m_runOutputs.clear();
+            m_runError = "Не удалось создать папку для клипов в библиотеке: " + m_projectLibrary;
+            emit logMessage("[ОШИБКА] " + m_runError);
+            llm.setRunLogDirectory(m_runLogDirectory);
+            finishCurrentFile();
+            return;
+        }
+    }
+    m_renderTempDirectory = tempDir + "/runs/" + runId;
     QDir().mkpath(m_runOutputDirectory); QDir().mkpath(m_renderTempDirectory);
     m_fileResult.outputDirectory = m_runOutputDirectory;
     if (isNarrativeMode())
@@ -213,7 +228,7 @@ void PipelineManager::startPipeline(const QString& path)
     emit logMessage("=== Файл: " + baseName + " ===");
     emit logMessage("Логи текущего прогона: " + m_runLogDirectory);
     if (isNarrativeMode())
-        emit logMessage(QString("V3: %1; готовые транскрипты берутся из кэша. ").arg(
+        emit logMessage(QString("V5: %1; готовые транскрипты берутся из кэша. ").arg(
             QStringList{"продолжение анализа", "пересборка историй по готовой карте", "полный анализ LLM"}.value(int(settings.s3RunMode))) +
                         "Число историй " + QString::number(settings.minClips) + "–"
                         + QString::number(settings.maxClips) + ", лимит каждой истории "
@@ -619,10 +634,18 @@ void PipelineManager::onHighlightsFound(const QList<Highlight>& highlights, cons
     emit logMessage(QString("LLM отобрала %1 хайлайтов.").arg(m_highlights.size()));
     emit clipsFound(m_highlights);
 
-    // сохраняем метаданные клипов
-    QFile f(outDir + "/clips.json");
+    QJsonArray rendered;
+    for (qsizetype i = 0; i < m_highlights.size(); ++i) {
+        auto item = rawJson.at(i).toObject();
+        const auto& highlight = m_highlights.at(i);
+        item["segments"] = QJsonArray{QJsonObject{
+            {"start_time", highlight.startSec}, {"end_time", highlight.endSec}}};
+        item["duration_sec"] = highlight.endSec - highlight.startSec;
+        rendered.append(item);
+    }
+    QFile f(m_runOutputDirectory + "/clips.json");
     if (f.open(QIODevice::WriteOnly)) {
-        f.write(QJsonDocument(rawJson).toJson(QJsonDocument::Indented));
+        f.write(QJsonDocument(rendered).toJson(QJsonDocument::Indented));
         f.close();
     }
 
@@ -716,7 +739,7 @@ void PipelineManager::buildRenderTasks()
                                     .arg(i + 1).arg(l.lang));
                 continue;
             }
-            QString langDir = outDir + "/" + l.lang;
+            QString langDir = m_runOutputDirectory + "/" + l.lang;
             QDir().mkpath(langDir);
 
             RenderTask t;
@@ -726,8 +749,8 @@ void PipelineManager::buildRenderTasks()
             t.startSec = h.startSec;
             t.endSec = h.endSec;
             t.audioIndex = l.audioIndex;
-            t.wavPath = tempDir + QString("/clip_%1_%2.wav").arg(i + 1).arg(l.lang);
-            t.srtBase = tempDir + QString("/clip_%1_%2").arg(i + 1).arg(l.lang);
+            t.wavPath = m_renderTempDirectory + QString("/clip_%1_%2.wav").arg(i + 1).arg(l.lang);
+            t.srtBase = m_renderTempDirectory + QString("/clip_%1_%2").arg(i + 1).arg(l.lang);
             t.outPath = langDir + QString("/clip_%1.mp4").arg(i + 1, 2, 10, QChar('0'));
             m_renderTasks.append(t);
         }
@@ -1011,16 +1034,18 @@ void PipelineManager::finishCurrentFile()
     m_fileResult.error = m_runError; m_fileResult.outputs = m_runOutputs;
     m_fileResult.renderedStories = m_renderedStoryIds.size();
     auto result = m_fileResult.json();
+    if (currentInfo.filePath == currentFilePath) result["movie_title"] = currentInfo.title;
     result["finished_utc"] = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
     llm.writeRunArtifact("result.json", result);
-    if (isNarrativeMode()) {
-        const bool saved = writeResultJson(m_runOutputDirectory + "/result.json", result)
+    {
+        const bool saved = (m_runOutputDirectory.isEmpty() || writeResultJson(m_runOutputDirectory + "/result.json", result))
             && writeResultJson(outDir + "/latest_attempt.json", result);
         if (!saved) emit logMessage("[ПРЕДУПРЕЖДЕНИЕ] Не удалось сохранить манифест результата; проверь logs/result.json.");
         if (!m_runOutputs.isEmpty() && !writeResultJson(outDir + "/latest_outputs.json", result))
             emit logMessage("[ПРЕДУПРЕЖДЕНИЕ] Не удалось обновить latest_outputs.json; пути готовых файлов указаны в логах.");
     }
     m_queueSummary.files.append(m_fileResult);
+    emit fileResultReady(m_fileResult);
     emit logMessage(QString("Результат файла: %1. Новых историй: %2, видео: %3. %4")
         .arg(m_fileResult.status).arg(m_fileResult.renderedStories).arg(m_runOutputs.size()).arg(m_runError));
     if (!m_runError.isEmpty() && m_runOutputs.isEmpty())

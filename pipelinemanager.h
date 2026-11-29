@@ -36,6 +36,7 @@ public:
 
     enum class Mode { Highlights = 0, Stories5 = 4 };
 
+    void setProjectLibrary(const QString& path) { m_projectLibrary = path; }
     void addFilesToQueue(const QStringList& files);
     void setV5Background(bool enabled) { m_v5Background = enabled; }
     void setMode(Mode mode) { m_mode = mode; llm.setV5Discovery(mode == Mode::Stories5); }
@@ -47,6 +48,7 @@ signals:
     void clipsFound(const QList<Highlight>& clips);
     void storiesFound(const QList<StoryClip>& stories);
     void queueFinished();
+    void fileResultReady(const FileRunResult& result);
     void queueSummaryReady(const QueueRunSummary& summary);
 
 private slots:
@@ -131,6 +133,7 @@ private:
     QString outDir;     // <папка_видео>/<basename>_clips
     QString tempDir;    // outDir/temp
     QString m_runLogDirectory;
+    QString m_projectLibrary;
     QString m_runOutputDirectory, m_renderTempDirectory;
     QString m_runError;
     QStringList m_runOutputs;

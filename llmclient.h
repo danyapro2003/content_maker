@@ -38,6 +38,8 @@ public:
         const std::function<void(bool, const QList<SrtCue>&, const QString&)>& callback, const StoryClip& story = {},
         const QString& translationLanguage = {});
     void setOfflinePreview(bool enabled) { m_offlinePreview = enabled; }
+    void translateClipText(const QJsonObject& text, const QString& language,
+        const std::function<void(const QJsonObject&, const QString&)>& callback);
 
     // subsRu / subsEn — текст субтитров (может быть пустым, если отключено в настройках)
     void findHighlights(const MediaInfo& info, const QString& subsRu, const QString& subsEn);
@@ -94,7 +96,7 @@ private:
 
     void sendChat(const QJsonArray& messages,
                   const std::function<void(bool ok, const QString& content)>& callback,
-                  const QString& stage = QStringLiteral("chat"));
+                  const QString& stage = QStringLiteral("chat"), int maxOutputTokens = 0);
 
     QList<Highlight> parseHighlights(const QString& text, QJsonArray& rawOut);
 

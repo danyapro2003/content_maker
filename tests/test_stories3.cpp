@@ -2,6 +2,7 @@
 #include "appsettings.h"
 #include "llmclient.h"
 #include "pipelinemanager.h"
+#include "projectlibrary.h"
 #include "s3cache.h"
 #include "subtitlecomposer.h"
 #include <QRegularExpression>
@@ -625,6 +626,8 @@ pathlib.Path(sys.argv[2]).write_text(json.dumps(dict(filters=filters)))
     const QString beta = temporary.filePath("beta.mkv");
     writeFile(alpha, "alpha"); writeFile(beta, "beta");
     PipelineManager manager;
+    const auto library = temporary.filePath("projects");
+    manager.setProjectLibrary(library);
     manager.setMode(PipelineManager::Mode::Stories5);
     QStringList errors;
     QEventLoop queueLoop;
@@ -647,6 +650,8 @@ pathlib.Path(sys.argv[2]).write_text(json.dumps(dict(filters=filters)))
         const auto base = temporary.filePath(name + "_clips");
         const auto manifest = QJsonDocument::fromJson(readFile(base + "/latest_outputs.json")).object();
         const auto outputs = manifest["output_directory"].toString();
+        const auto category = QDir(library).filePath(name + "/" + ProjectLibrary::category(true));
+        require(ProjectLibrary::runs(category).contains(outputs), "ready run missing from the project category");
         const auto renderTemp = base + "/temp/runs/" + QFileInfo(outputs).fileName();
         require(manifest["status"] == "completed" && manifest["rendered_stories"] == 2 && manifest["created_videos"] == 4,
                 "output manifest counts language versions as stories");

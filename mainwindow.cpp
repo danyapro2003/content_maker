@@ -3,13 +3,26 @@
 #include "mainwindow.h"
 #include "./ui_mainwindow.h"
 #include "appsettings.h"
+#include "runbrowser.h"
+#include "publishpage.h"
+#include "projectlibrary.h"
+#include <QDragEnterEvent>
+#include <QDropEvent>
+#include <QMimeData>
+#include <QClipboard>
+#include <QApplication>
+#include <QMenu>
+#include <QSplitter>
+#include <QToolButton>
+#include <QLabel>
+#include <QRegularExpression>
+#include <QPainter>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QDir>
 #include <QDirIterator>
 #include <QSettings>
 #include <QFormLayout>
-#include <QGroupBox>
 #include <QScrollArea>
 #include <QVBoxLayout>
 #include <QLineEdit>
@@ -18,12 +31,9 @@
 #include <QSpinBox>
 #include <QDoubleSpinBox>
 #include <QPushButton>
-#include <QHeaderView>
 #include <QDateTime>
-#include <QStatusBar>
 #include <QDesktopServices>
 #include <QUrl>
-#include <QListWidget>
 #include <QPlainTextEdit>
 
 MainWindow::MainWindow(QWidget *parent)
@@ -32,48 +42,160 @@ MainWindow::MainWindow(QWidget *parent)
 {
     ui->setupUi(this);
 
-    Manager = new PipelineManager(this);
-    connect(Manager, &PipelineManager::logMessage, this, &MainWindow::appendLog);
-    connect(Manager, &PipelineManager::clipsFound, this, &MainWindow::fillClipsTable);
-    connect(Manager, &PipelineManager::storiesFound, this, &MainWindow::fillStoriesTable);
-    connect(Manager, &PipelineManager::queueFinished, this, [this]() {
-        ui->start_pb->setEnabled(true);
-        ui->mode_cb->setEnabled(true);
-        if (m_settingsContent) m_settingsContent->setEnabled(true);
-        if (chkS3UnknownRetry) chkS3UnknownRetry->setChecked(false);
-        AppSettings::instance().s3AllowUnknownRetry = false;
-    });
-    auto* openOutputs = new QPushButton("Открыть новые клипы", this);
-    auto* openLogs = new QPushButton("Открыть логи", this);
-    openOutputs->setEnabled(false); openLogs->setEnabled(false);
-    statusBar()->addPermanentWidget(openOutputs);
-    statusBar()->addPermanentWidget(openLogs);
-    connect(openOutputs, &QPushButton::clicked, this, [openOutputs]() {
-        QDesktopServices::openUrl(QUrl::fromLocalFile(openOutputs->property("directory").toString()));
-    });
-    connect(openLogs, &QPushButton::clicked, this, [openLogs]() {
-        QDesktopServices::openUrl(QUrl::fromLocalFile(openLogs->property("directory").toString()));
-    });
-    connect(Manager, &PipelineManager::queueSummaryReady, this,
-        [this, openOutputs, openLogs](const QueueRunSummary& summary) {
-            statusBar()->showMessage(summary.text());
-            openOutputs->setEnabled(!summary.outputs().isEmpty());
-            openLogs->setEnabled(!summary.files.isEmpty());
-            for (const auto& file : summary.files) if (!file.outputs.isEmpty()) openOutputs->setProperty("directory", file.outputDirectory);
-            if (!summary.files.isEmpty()) openLogs->setProperty("directory", summary.files.last().logDirectory);
-        });
-
-    // таблица клипов
-    ui->clips_tw->setColumnCount(6);
-    ui->clips_tw->setHorizontalHeaderLabels(
-        {"#", "Название", "Начало", "Конец", "Длит.,с", "Почему вирально"});
-    ui->clips_tw->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
-    ui->clips_tw->horizontalHeader()->setSectionResizeMode(5, QHeaderView::Stretch);
+    setAcceptDrops(true);
+    ui->centralwidget->setStyleSheet(R"(
+        QWidget { background: #171b1e; color: #e7edee; font: 14px "Segoe UI"; }
+        QTabWidget::pane { border: 0; border-top: 1px solid #353e42; }
+        QTabBar::tab { padding: 12px 23px; color: #b6c0c4; border-bottom: 3px solid transparent; }
+        QTabBar::tab:selected { color: #eff6f3; border-bottom-color: #9de7c6; }
+        QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QPlainTextEdit, QListWidget {
+            background: #1f2529; border: 1px solid #3a454a; border-radius: 6px; padding: 5px;
+        }
+        QPushButton, QToolButton {
+            background: #293237; border: 1px solid #434d52; border-radius: 6px;
+            padding: 7px 11px;
+        }
+        QPushButton:hover, QToolButton:hover { background: #344148; }
+        QPushButton:checked { border-color: #8cdbb7; color: #a5e7c8; }
+        QPushButton:disabled { color: #899296; }
+        QPushButton#primary, QPushButton#start_pb {
+            background: #9de7c6; border-color: #9de7c6; color: #12251d; font-weight: 600;
+        }
+        QPushButton#start_pb:disabled { background: #5f8375; border-color: #5f8375; color: #15251f; }
+        QLabel#runHeading { font-size: 26px; font-weight: 650; }
+        QLabel#clipTitle { font-size: 21px; font-weight: 600; }
+        QLabel#muted { color: #aeb9bf; }
+        QListWidget { outline: none; }
+        QListWidget::item { padding: 5px; border: 1px solid transparent; border-radius: 6px; }
+        QListWidget::item:selected { background: #293933; border-color: #86c7a9; color: #f2f7f5; }
+        QListWidget#clipCards { background: transparent; border: 0; }
+        QListWidget#projectList, QListWidget#categoryList {
+            background: transparent; border: 0; padding: 0;
+        }
+        QListWidget#projectList::item, QListWidget#categoryList::item {
+            background: #232b30; border: 1px solid #36434a; border-radius: 8px;
+            padding: 12px 16px;
+        }
+        QListWidget#projectList::item:selected, QListWidget#categoryList::item:selected {
+            background: #293b34; border-color: #75ab93;
+        }
+        QListWidget#projectList::item:hover, QListWidget#categoryList::item:hover {
+            background: #303c43; border-color: #53676f;
+        }
+        QWidget#clipDetails { border-left: 1px solid #353e42; }
+        QGroupBox { border: 1px solid #3a454a; border-radius: 6px; margin-top: 12px; padding-top: 12px; }
+        QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; }
+        QSplitter::handle { background: #353e42; }
+        QVideoWidget { background: #0c0e10; }
+    )");
 
     AppSettings::instance().load();
+    Manager = new PipelineManager(this);
+    auto* openSource = new QToolButton;
+    openSource->setText("Выбрать…");
+    openSource->setPopupMode(QToolButton::InstantPopup);
+    auto* sourceMenu = new QMenu(openSource);
+    sourceMenu->addAction("Фильм…", this, &MainWindow::on_browse_file_pb_clicked);
+    sourceMenu->addAction("Папка…", this, &MainWindow::on_browse_folder_pb_clicked);
+    openSource->setMenu(sourceMenu);
+    ui->browse_file_pb->hide();
+    ui->browse_folder_pb->hide();
+    ui->browseLayout->addWidget(openSource);
+    ui->browseLayout->addWidget(ui->mode_cb);
+    ui->browseLayout->addWidget(ui->start_pb);
+    ui->pipelineLayout->removeItem(ui->startLayout);
+    delete ui->startLayout;
+    ui->pipelineLayout->setContentsMargins(22, 12, 22, 10);
+    ui->pipelineLayout->setSpacing(10);
+
+    auto* split = new QSplitter(Qt::Vertical);
+    browser = new RunBrowser;
+    auto* publishing = new PublishPage;
+    connect(publishing, &PublishPage::publicationJobsChanged, browser, &RunBrowser::setPublicationJobs);
+    connect(browser, &RunBrowser::batchPlanRequested, this, [this, publishing] {
+        publishing->planBatch(browser);
+    });
+    ui->tabWidget->insertTab(1, publishing, "Отложенная загрузка");
+    connect(browser, &RunBrowser::scheduleRequested, this, [this, publishing](const QString& file,
+            const QString& title, const QString& caption) {
+        publishing->useClip(file, title, caption);
+        ui->tabWidget->setCurrentWidget(publishing);
+    });
+    logView = new QPlainTextEdit;
+    logView->setObjectName("runLog");
+    logView->setReadOnly(true);
+    logView->setMaximumBlockCount(12000);
+    split->addWidget(browser);
+    split->addWidget(logView);
+    split->setStretchFactor(0, 4);
+    split->setStretchFactor(1, 1);
+    logView->hide();
+    ui->pipelineLayout->addWidget(split, 1);
+    auto* footer = new QHBoxLayout;
+    stageLabel = new QLabel("Готово к запуску");
+    stageLabel->setTextFormat(Qt::PlainText);
+    stageLabel->setMinimumWidth(0);
+    stageLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    footer->addWidget(stageLabel, 1);
+    auto* copyLog = new QPushButton("Скопировать");
+    logFolder = new QPushButton("Папка логов");
+    logToggle = new QPushButton("Показать лог");
+    logToggle->setCheckable(true);
+    copyLog->hide();
+    footer->addWidget(copyLog);
+    footer->addWidget(logFolder);
+    footer->addWidget(logToggle);
+    ui->pipelineLayout->addLayout(footer);
+    connect(logToggle, &QPushButton::toggled, this, [this, copyLog](bool visible) {
+        logView->setVisible(visible);
+        copyLog->setVisible(visible);
+        logToggle->setText(visible ? "Свернуть лог" : "Показать лог");
+    });
+    connect(copyLog, &QPushButton::clicked, this, [this] { QApplication::clipboard()->setText(logView->toPlainText()); });
+    connect(logFolder, &QPushButton::clicked, this, [this] {
+        const auto path = queueRunning || browser->logDirectory().isEmpty() ? logPath : browser->logDirectory();
+        if (QFileInfo(path).isDir()) QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+        else appendLog("Открой сохранённый прогон или запусти обработку, чтобы появились логи.");
+    });
+    connect(Manager, &PipelineManager::logMessage, this, &MainWindow::appendLog);
+    connect(Manager, &PipelineManager::fileResultReady, this, [this](const FileRunResult& file) {
+        browser->addCompletedRun(file.outputDirectory, !file.outputs.isEmpty());
+    });
+    connect(Manager, &PipelineManager::queueSummaryReady, this, [this](const QueueRunSummary& result) {
+        stageLabel->setText(result.text());
+        stageLabel->setToolTip(result.text());
+    });
+    connect(Manager, &PipelineManager::queueFinished, this, [this, openSource] {
+        queueRunning = false;
+        ui->start_pb->setEnabled(true);
+        ui->mode_cb->setEnabled(true);
+        ui->browse_le->setEnabled(true);
+        openSource->setEnabled(true);
+        runOptions->setEnabled(true);
+        m_settingsContent->setEnabled(true);
+        if (chkS3UnknownRetry) chkS3UnknownRetry->setChecked(false);
+        auto& settings = AppSettings::instance();
+        settings.load();
+        settings.s3AllowUnknownRetry = false;
+    });
+    connect(ui->start_pb, &QPushButton::clicked, openSource, [this, openSource] {
+        openSource->setEnabled(!queueRunning);
+    });
+
     buildStoryOptions();
     buildSettingsTab();
     loadSettingsToUi();
+    QSettings preferences("ContentCreator", "ContentMachine");
+    ui->mode_cb->setCurrentIndex(qBound(0, preferences.value("ui/mode").toInt(), 1));
+    ui->browse_le->setText(preferences.value("ui/source").toString());
+    ui->browse_le->setToolTip(ui->browse_le->text());
+    connect(ui->mode_cb, &QComboBox::currentIndexChanged, this, [](int index) {
+        QSettings("ContentCreator", "ContentMachine").setValue("ui/mode", index);
+    });
+    connect(ui->browse_le, &QLineEdit::textChanged, this, [this](const QString& path) {
+        ui->browse_le->setToolTip(path);
+        QSettings("ContentCreator", "ContentMachine").setValue("ui/source", path);
+    });
 }
 
 MainWindow::~MainWindow()
@@ -88,26 +210,39 @@ static QString timedLog(const QString& msg)
 
 void MainWindow::appendLog(const QString& msg)
 {
-    ui->log_te->append(timedLog(msg));
+    logView->appendPlainText(timedLog(msg));
+    if (msg.startsWith("Логи текущего прогона: ")) logPath = msg.mid(QString("Логи текущего прогона: ").size());
+    const bool error = msg.startsWith("[ОШИБКА");
+    if (error) logToggle->setChecked(true);
+    if (msg.contains("OUTCOME_UNKNOWN") && runOptionsToggle) runOptionsToggle->setChecked(true);
+    if (!queueRunning && !error) return;
+    static const QRegularExpression stage("^(Шаг |LLM |Пересказ |V5: |Рендер |Клип готов)");
+    if (msg.startsWith("=== Файл: ")) activeSource = msg.mid(10).section(" ===", 0, 0).trimmed();
+    if (stage.match(msg).hasMatch() || error) {
+        const QString text = activeSource.isEmpty() ? msg : activeSource + " · " + msg;
+        stageLabel->setText(text);
+        stageLabel->setToolTip(text);
+    }
 }
 
-static QString secToStr(double sec)
+void MainWindow::openResult(const QString& path)
 {
-    int total = int(sec);
-    return QString("%1:%2").arg(total / 60, 2, 10, QChar('0')).arg(total % 60, 2, 10, QChar('0'));
+    browser->open(path);
 }
 
-void MainWindow::fillClipsTable(const QList<Highlight>& clips)
+void MainWindow::dragEnterEvent(QDragEnterEvent* event)
 {
-    ui->clips_tw->setRowCount(clips.size());
-    for (int i = 0; i < clips.size(); ++i) {
-        const Highlight& h = clips[i];
-        ui->clips_tw->setItem(i, 0, new QTableWidgetItem(QString::number(i + 1)));
-        ui->clips_tw->setItem(i, 1, new QTableWidgetItem(h.title));
-        ui->clips_tw->setItem(i, 2, new QTableWidgetItem(secToStr(h.startSec)));
-        ui->clips_tw->setItem(i, 3, new QTableWidgetItem(secToStr(h.endSec)));
-        ui->clips_tw->setItem(i, 4, new QTableWidgetItem(QString::number(h.endSec - h.startSec, 'f', 0)));
-        ui->clips_tw->setItem(i, 5, new QTableWidgetItem(h.viralityReason));
+    if (!queueRunning && event->mimeData()->hasUrls() && event->mimeData()->urls().first().isLocalFile())
+        event->acceptProposedAction();
+}
+
+void MainWindow::dropEvent(QDropEvent* event)
+{
+    if (queueRunning || !event->mimeData()->hasUrls()) return;
+    const auto path = event->mimeData()->urls().first().toLocalFile();
+    if (!path.isEmpty()) {
+        ui->browse_le->setText(path);
+        event->acceptProposedAction();
     }
 }
 
@@ -145,34 +280,69 @@ void MainWindow::on_browse_folder_pb_clicked()
 
 void MainWindow::buildStoryOptions()
 {
-    auto* options = new QWidget(ui->tab_pipeline);
-    auto* row = new QHBoxLayout(options);
-    row->setContentsMargins(0, 0, 0, 0);
-    auto* background = new QCheckBox("Подбирать фоновую музыку", options);
+    auto* toggle = new QPushButton("Параметры запуска");
+    runOptionsToggle = toggle;
+    toggle->setCheckable(true);
+    ui->browseLayout->insertWidget(ui->browseLayout->count() - 1, toggle);
+    runOptions = new QWidget;
+    auto* layout = new QVBoxLayout(runOptions);
+    layout->setContentsMargins(0, 0, 0, 0);
+    auto* row = new QHBoxLayout;
+    layout->addLayout(row);
+    row->setContentsMargins(0, 3, 0, 3);
+    runRu = new QCheckBox("RU");
+    runEn = new QCheckBox("EN");
+    runMin = new QSpinBox;
+    runMax = new QSpinBox;
+    for (auto* spin : {runMin, runMax}) {
+        spin->setRange(5, 1200);
+        spin->setSuffix(" с");
+    }
+    row->addWidget(new QLabel("Языки"));
+    row->addWidget(runRu);
+    row->addWidget(runEn);
+    row->addSpacing(12);
+    row->addWidget(new QLabel("Длительность"));
+    row->addWidget(runMin);
+    row->addWidget(runMax);
+    auto* background = new QCheckBox("Фоновая музыка");
     row->addWidget(background);
     connect(background, &QCheckBox::toggled, Manager, &PipelineManager::setV5Background);
-    auto* library = new QPushButton("Библиотека музыки…", options);
+    auto* library = new QPushButton("Библиотека музыки…");
     row->addWidget(library);
-    auto* window = new QProcess(options);
-    connect(library, &QPushButton::clicked, options, [window, library]() {
+    auto* window = new QProcess(runOptions);
+    connect(library, &QPushButton::clicked, this, [window, library] {
         const QDir dir(QCoreApplication::applicationDirPath());
         library->setEnabled(false);
         window->start(dir.absoluteFilePath("../v5_edit_env/Scripts/pythonw.exe"),
                       {dir.filePath("scripts/v5_music_window.py"), AppSettings::instance().settingsFilePath()});
     });
-    connect(window, &QProcess::finished, this, [this, library, window](int code, QProcess::ExitStatus) {
+    connect(window, &QProcess::finished, this, [this, library, window](int code, auto) {
         library->setEnabled(true);
-        if (code) appendLog("Ошибка библиотеки: " + QString::fromUtf8(window->readAllStandardError()).right(800));
+        if (code) appendLog("[ОШИБКА] Библиотека музыки: " + QString::fromUtf8(window->readAllStandardError()).right(800));
     });
-    connect(window, &QProcess::errorOccurred, this, [this, library, window](QProcess::ProcessError) {
-        library->setEnabled(true); appendLog(window->errorString());
+    connect(window, &QProcess::errorOccurred, this, [this, library, window](auto) {
+        library->setEnabled(true);
+        appendLog("[ОШИБКА] " + window->errorString());
     });
     row->addStretch();
-    ui->pipelineLayout->insertWidget(2, options);
-    options->hide();
-    connect(ui->mode_cb, &QComboBox::currentIndexChanged, options, [options](int index) { options->setVisible(index == 1); });
-    connect(ui->start_pb, &QPushButton::clicked, options, [this, options]() { options->setEnabled(ui->start_pb->isEnabled()); });
-    connect(Manager, &PipelineManager::queueFinished, options, [options]() { options->setEnabled(true); });
+    chkS3UnknownRetry = new QCheckBox("Разрешить повтор запросов LLM с неизвестным результатом");
+    chkS3UnknownRetry->setToolTip("Предыдущий запрос мог уже быть оплачен. Разрешение действует только на следующий запуск.");
+    layout->addWidget(chkS3UnknownRetry);
+    chkS3UnknownRetry->hide();
+    ui->pipelineLayout->insertWidget(1, runOptions);
+    runOptions->hide();
+    connect(toggle, &QPushButton::toggled, runOptions, &QWidget::setVisible);
+    connect(ui->mode_cb, &QComboBox::currentIndexChanged, this, [this, background, library](int index) {
+        chkS3UnknownRetry->setVisible(index == 1);
+        background->setVisible(index == 1);
+        library->setVisible(index == 1);
+        const auto& settings = AppSettings::instance();
+        runMin->setValue(index == 1 ? settings.s3MinClipSec : settings.minClipSec);
+        runMax->setValue(index == 1 ? settings.s3MaxClipSec : settings.maxClipSec);
+    });
+    background->hide();
+    library->hide();
 }
 
 void MainWindow::on_start_pb_clicked()
@@ -184,24 +354,12 @@ void MainWindow::on_start_pb_clicked()
 void MainWindow::startQueue(PipelineManager::Mode mode, const QString& path)
 {
     if (!ui->start_pb->isEnabled()) return;
+    if (path.isEmpty()) {
+        appendLog("[ОШИБКА] Сначала выбери фильм или папку.");
+        return;
+    }
     saveSettingsFromUi();
     Manager->setMode(mode);
-    const bool isStory = mode != PipelineManager::Mode::Highlights;
-
-    // таблица: у «Пересказа» другие колонки, чем у «Хайлайтов»
-    if (isStory) {
-        ui->clips_tw->setHorizontalHeaderLabels(
-            {"#", "Название", "Склеек", "Длит.", "Описание", "Подпись"});
-        ui->clips_tw->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Stretch);
-        ui->clips_tw->horizontalHeader()->setSectionResizeMode(5, QHeaderView::Stretch);
-    } else {
-        ui->clips_tw->setHorizontalHeaderLabels(
-            {"#", "Название", "Начало", "Конец", "Длит.,с", "Почему вирально"});
-        ui->clips_tw->horizontalHeader()->setSectionResizeMode(5, QHeaderView::Stretch);
-    }
-    ui->clips_tw->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
-
-
     QFileInfo fi(path);
 
     QStringList filesToProcess;
@@ -215,39 +373,53 @@ void MainWindow::startQueue(PipelineManager::Mode mode, const QString& path)
     }
 
     if (filesToProcess.isEmpty()) {
-        appendLog("Не найдено видеофайлов по пути: " + path);
+        appendLog("[ОШИБКА] Не найдено видеофайлов по пути: " + path);
         return;
     }
 
+    auto& settings = AppSettings::instance();
+    if (!runRu->isChecked() && !runEn->isChecked()) {
+        appendLog("[ОШИБКА] Выбери хотя бы один язык результата.");
+        return;
+    }
+    if (runMin->value() > runMax->value()) {
+        appendLog("[ОШИБКА] Минимальная длительность больше максимальной.");
+        return;
+    }
+    settings.renderRu = runRu->isChecked();
+    settings.renderEn = runEn->isChecked();
+    settings.s3AllowUnknownRetry = mode == PipelineManager::Mode::Stories5 && chkS3UnknownRetry->isChecked();
+    if (mode == PipelineManager::Mode::Stories5) {
+        settings.s3MinClipSec = runMin->value();
+        settings.s3MaxClipSec = runMax->value();
+    } else {
+        settings.minClipSec = runMin->value();
+        settings.maxClipSec = runMax->value();
+    }
+    queueRunning = true;
+    activeSource.clear();
+    logView->clear();
+    stageLabel->setText("Подготовка очереди…");
     appendLog(QString("В очередь добавлено файлов: %1").arg(filesToProcess.size()));
     ui->start_pb->setEnabled(false);
     ui->mode_cb->setEnabled(false);
-    if (m_settingsContent) m_settingsContent->setEnabled(false);
+    ui->browse_le->setEnabled(false);
+    runOptions->setEnabled(false);
+    m_settingsContent->setEnabled(false);
+    Manager->setProjectLibrary(ProjectLibrary::root());
     Manager->addFilesToQueue(filesToProcess);
-}
-
-void MainWindow::fillStoriesTable(const QList<StoryClip>& stories)
-{
-    ui->clips_tw->setRowCount(stories.size());
-    for (int i = 0; i < stories.size(); ++i) {
-        const StoryClip& s = stories[i];
-        ui->clips_tw->setItem(i, 0, new QTableWidgetItem(QString::number(i + 1)));
-        ui->clips_tw->setItem(i, 1, new QTableWidgetItem(s.title));
-        ui->clips_tw->setItem(i, 2, new QTableWidgetItem(
-            QString("склеек: %1").arg(s.segments.size())));
-        ui->clips_tw->setItem(i, 3, new QTableWidgetItem(secToStr(s.totalSec())));
-        ui->clips_tw->setItem(i, 4, new QTableWidgetItem(s.description));
-        ui->clips_tw->setItem(i, 5, new QTableWidgetItem(s.caption));
-    }
 }
 
 // ---------- вкладка настроек ----------
 void MainWindow::buildSettingsTab()
 {
-    auto* form = new QFormLayout;
-    auto* highlightsBox = new QGroupBox("Хайлайты");
+    auto* resultBox = new QWidget;
+    auto* form = new QFormLayout(resultBox);
+    auto* modelsBox = new QWidget;
+    auto* models = new QFormLayout(modelsBox);
+    auto* highlightsBox = new QWidget;
     auto* highlights = new QFormLayout(highlightsBox);
-    auto* storyBox = new QGroupBox("Пересказ");
+    auto* storyBox = new QWidget;
     auto* story = new QFormLayout(storyBox);
     auto* advancedBox = new QWidget;
     auto* advanced = new QFormLayout(advancedBox);
@@ -276,12 +448,12 @@ void MainWindow::buildSettingsTab()
     pathRow("VAD-модель (silero):", leWhisperVadModel, true, "ggml silero (*.bin);;Все файлы (*.*)");
 
     leLlmBaseUrl = new QLineEdit(this);
-    form->addRow("LLM base URL:", leLlmBaseUrl);
+    models->addRow("LLM base URL:", leLlmBaseUrl);
     leLlmKey = new QLineEdit(this);
     leLlmKey->setEchoMode(QLineEdit::Password);
-    form->addRow("LLM API key:", leLlmKey);
+    models->addRow("LLM API key:", leLlmKey);
     leLlmModel = new QLineEdit(this);
-    form->addRow("LLM модель:", leLlmModel);
+    models->addRow("LLM модель:", leLlmModel);
     spLlmMaxOutput = new QSpinBox(this);
     spLlmMaxOutput->setRange(1, 1000000);
     spLlmMaxOutput->setToolTip("Верхний предел генерации (max_completion_tokens), включая рассуждения. "
@@ -371,7 +543,7 @@ void MainWindow::buildSettingsTab()
     advanced->addRow("Модель pyannote:", lePyannoteModel);
 
     // ---------- Пересказ 3.0 ----------
-    QGroupBox* s3Box = new QGroupBox("Пересказ V5", this);
+    auto* s3Box = new QWidget;
     QFormLayout* s3 = new QFormLayout(s3Box);
 
     cbS3Asr = new QComboBox(this);
@@ -380,19 +552,19 @@ void MainWindow::buildSettingsTab()
     cbS3Asr->addItem("Parakeet v3 (быстро, GPU)", int(AppSettings::AsrEngine::ParakeetV3));
     cbS3Asr->addItem("whisper.cpp (CUDA)", int(AppSettings::AsrEngine::WhisperCpp));
     cbS3Asr->addItem("faster-whisper (CPU, медленно)", int(AppSettings::AsrEngine::FasterWhisper));
-    s3->addRow("Движок ASR:", cbS3Asr);
+    models->addRow("Движок ASR:", cbS3Asr);
 
     cbS3AudioMap = new QComboBox(this);
     cbS3AudioMap->addItem("inaSpeechSegmenter (точнее)", int(AppSettings::AudioMapEngine::InaSpeechSegmenter));
     cbS3AudioMap->addItem("zipformer audio-tagging", int(AppSettings::AudioMapEngine::Zipformer));
     cbS3AudioMap->addItem("выкл", int(AppSettings::AudioMapEngine::Off));
-    s3->addRow("Карта музыки:", cbS3AudioMap);
+    models->addRow("Карта музыки:", cbS3AudioMap);
 
     cbS3Diar = new QComboBox(this);
     cbS3Diar->addItem("sherpa-onnx (без токена)", int(AppSettings::DiarEngine::SherpaOnnx));
     cbS3Diar->addItem("pyannote (нужен HF токен)", int(AppSettings::DiarEngine::Pyannote));
     cbS3Diar->addItem("выкл", int(AppSettings::DiarEngine::Off));
-    s3->addRow("Диаризация:", cbS3Diar);
+    models->addRow("Диаризация:", cbS3Diar);
 
     // локальный pathRow: строки v3 кладём в форму группы, а не в общую
     auto pathRowLocal = [this, s3](const QString& label, QLineEdit*& le, bool isFile,
@@ -511,7 +683,25 @@ void MainWindow::buildSettingsTab()
     s3->addRow("Ориентир длины блока:", spS3MaxSegmentSec);
     spS3SubtitleFontSize = new QSpinBox(this);
     spS3SubtitleFontSize->setRange(32, 90); spS3SubtitleFontSize->setSuffix(" px");
-    story->addRow("Размер субтитров:", spS3SubtitleFontSize);
+    story->addRow("Размер субтитров", spS3SubtitleFontSize);
+    auto* subtitlePreview = new QLabel;
+    subtitlePreview->setAccessibleName("Пример размера субтитров в вертикальном кадре");
+    story->addRow("Пример размера", subtitlePreview);
+    const auto drawPreview = [subtitlePreview](int size) {
+        QPixmap image(162, 288);
+        image.fill(QColor("#253239"));
+        QPainter painter(&image);
+        painter.setRenderHint(QPainter::Antialiasing);
+        QFont font("Segoe UI");
+        font.setPixelSize(qMax(1, qRound(size * image.width() / 1080.0)));
+        font.setBold(true);
+        painter.setFont(font);
+        painter.setPen(Qt::white);
+        painter.drawText(image.rect().adjusted(8, 0, -8, -46), Qt::AlignHCenter | Qt::AlignBottom, "Посмотрим");
+        subtitlePreview->setPixmap(image);
+    };
+    connect(spS3SubtitleFontSize, &QSpinBox::valueChanged, this, drawPreview);
+    drawPreview(spS3SubtitleFontSize->value());
     cbS3RunMode = new QComboBox(this);
     cbS3RunMode->addItems({"Продолжить анализ", "Пересобрать истории по готовой карте", "Полный анализ LLM"});
     story->addRow("Режим запуска:", cbS3RunMode);
@@ -519,9 +709,6 @@ void MainWindow::buildSettingsTab()
     s3->addRow("Лимит API-запросов на файл:", spS3Requests);
     chkS3Partial = new QCheckBox("Сохранять годные истории при недоборе количества", this);
     s3->addRow(chkS3Partial);
-    chkS3UnknownRetry = new QCheckBox("Разрешить повтор запросов с неизвестным результатом в следующем запуске", this);
-    chkS3UnknownRetry->setToolTip("Сервер мог уже выполнить и оплатить такой запрос. Разрешение не сохраняется между запусками.");
-    s3->addRow(chkS3UnknownRetry);
     auto* importMap = new QPushButton("Использовать карту из старых логов…", this);
     s3->addRow(importMap);
     connect(importMap, &QPushButton::clicked, this, [this]() {
@@ -549,6 +736,7 @@ void MainWindow::buildSettingsTab()
     QPushButton* saveBtn = new QPushButton("Сохранить настройки", this);
     connect(saveBtn, &QPushButton::clicked, this, [this]() {
         saveSettingsFromUi();
+        loadSettingsToUi();
         appendLog("Настройки сохранены в " + AppSettings::instance().settingsFilePath());
     });
 
@@ -557,16 +745,42 @@ void MainWindow::buildSettingsTab()
     QWidget* content = new QWidget(this);
     m_settingsContent = content;
     QVBoxLayout* outer = new QVBoxLayout(content);
-    outer->addLayout(form);
-    outer->addWidget(highlightsBox);
-    outer->addWidget(storyBox);
-    auto* more = new QCheckBox("Дополнительные настройки");
-    outer->addWidget(more);
-    outer->addWidget(advancedBox);
-    outer->addWidget(s3Box);
-    advancedBox->hide(); s3Box->hide();
-    connect(more, &QCheckBox::toggled, advancedBox, &QWidget::setVisible);
-    connect(more, &QCheckBox::toggled, s3Box, &QWidget::setVisible);
+    auto addSection = [](QVBoxLayout* layout, const QString& name, QWidget* body, bool expanded = false) {
+        auto* toggle = new QToolButton;
+        toggle->setText(name);
+        toggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        toggle->setCheckable(true);
+        toggle->setChecked(expanded);
+        toggle->setArrowType(expanded ? Qt::DownArrow : Qt::RightArrow);
+        layout->addWidget(toggle, 0, Qt::AlignLeft);
+        layout->addWidget(body);
+        body->setVisible(expanded);
+        QObject::connect(toggle, &QToolButton::toggled, body, [toggle, body](bool visible) {
+            toggle->setArrowType(visible ? Qt::DownArrow : Qt::RightArrow);
+            body->setVisible(visible);
+        });
+    };
+    auto* modelSections = new QWidget;
+    auto* modelLayout = new QVBoxLayout(modelSections);
+    modelLayout->addWidget(modelsBox);
+    addSection(modelLayout, "Дополнительные параметры", advancedBox);
+    addSection(modelLayout, "Обработка пересказа и диагностика", s3Box);
+    addSection(outer, "Результат", resultBox, true);
+    addSection(outer, "Хайлайты", highlightsBox);
+    addSection(outer, "Пересказ V5", storyBox);
+    addSection(outer, "Модели и обработка", modelSections);
+    auto updateDiarization = [this, advanced, s3] {
+        const auto engine = AppSettings::DiarEngine(cbS3Diar->currentData().toInt());
+        const bool pyannote = engine == AppSettings::DiarEngine::Pyannote;
+        const bool sherpa = engine == AppSettings::DiarEngine::SherpaOnnx;
+        for (auto* field : {lePythonPath, leHfToken, lePyannoteModel}) advanced->setRowVisible(field, pyannote);
+        s3->setRowVisible(cbSherpaDevice, sherpa);
+        s3->setRowVisible(spS3DiarThreads, sherpa);
+        s3->setRowVisible(spS3DiarThreshold, sherpa);
+    };
+    connect(cbS3Diar, &QComboBox::currentIndexChanged, this, updateDiarization);
+    updateDiarization();
+
     outer->addWidget(saveBtn);
     outer->addStretch();
 
@@ -580,6 +794,10 @@ void MainWindow::buildSettingsTab()
 void MainWindow::loadSettingsToUi()
 {
     const AppSettings& s = AppSettings::instance();
+    runRu->setChecked(s.renderRu);
+    runEn->setChecked(s.renderEn);
+    runMin->setValue(ui->mode_cb->currentIndex() == 1 ? s.s3MinClipSec : s.minClipSec);
+    runMax->setValue(ui->mode_cb->currentIndex() == 1 ? s.s3MaxClipSec : s.maxClipSec);
     leFfprobe->setText(s.ffprobePath);
     leFfmpeg->setText(s.ffmpegPath);
     leWhisperCli->setText(s.whisperCliPath);
@@ -725,7 +943,6 @@ void MainWindow::saveSettingsFromUi()
     s.s3RunMode = AppSettings::StoryRunMode(cbS3RunMode->currentIndex());
     s.s3RequestLimit = spS3Requests->value();
     s.s3AllowPartial = chkS3Partial->isChecked();
-    s.s3AllowUnknownRetry = chkS3UnknownRetry->isChecked();
     s.s3MaxClipSec = spS3MaxClip->value();
     s.s3MaxSpanSec = spS3MaxSpan->value();
     s.s3MaxSegments = spS3MaxSegments->value();

@@ -6,8 +6,8 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>900</width>
-    <height>700</height>
+    <width>1200</width>
+    <height>880</height>
    </rect>
   </property>
   <property name="windowTitle">
@@ -55,7 +55,7 @@
           <item>
            <widget class="QComboBox" name="mode_cb">
             <item><property name="text"><string>Хайлайты</string></property></item>
-            <item><property name="text"><string>Пересказ</string></property></item>
+            <item><property name="text"><string>Пересказ V5</string></property></item>
            </widget>
           </item>
           <item>
@@ -67,53 +67,16 @@
           </item>
          </layout>
         </item>
-        <item>
-         <widget class="QLabel" name="clips_label">
-          <property name="text">
-           <string>Найденные клипы:</string>
-          </property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QTableWidget" name="clips_tw"/>
-        </item>
-        <item>
-         <widget class="QLabel" name="log_label">
-          <property name="text">
-           <string>Лог:</string>
-          </property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QTextEdit" name="log_te">
-          <property name="readOnly">
-           <bool>true</bool>
-          </property>
-         </widget>
-        </item>
        </layout>
       </widget>
       <widget class="QWidget" name="tab_settings">
-       <attribute name="title">
-        <string>Настройки</string>
-       </attribute>
+       <attribute name="title"><string>Настройки</string></attribute>
        <layout class="QVBoxLayout" name="settingsLayout"/>
       </widget>
      </widget>
     </item>
    </layout>
   </widget>
-  <widget class="QMenuBar" name="menubar">
-   <property name="geometry">
-    <rect>
-     <x>0</x>
-     <y>0</y>
-     <width>900</width>
-     <height>21</height>
-    </rect>
-   </property>
-  </widget>
-  <widget class="QStatusBar" name="statusbar"/>
  </widget>
  <resources/>
  <connections/>

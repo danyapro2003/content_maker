@@ -24,7 +24,8 @@ void ClipRenderer::startFfmpeg(const QStringList& arguments, const QString& work
         emit errorOccurred("Готовый результат уже существует; нужен новый каталог запуска: " + outPath); return;
     }
     QStringList args = arguments;
-    args.last() = temporaryPath;
+    args.removeLast();
+    args << "-map_chapters" << "-1" << temporaryPath;
     auto* proc = new QProcess(this);
     if (!workDir.isEmpty()) proc->setWorkingDirectory(workDir);
     connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError error) {
