@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="How to connect a TikTok account and schedule a draft upload from Content Clipper.">
+  <meta name="description" content="Install Content Clipper on Windows and schedule a TikTok inbox upload or a Direct Post.">
   <title>TikTok setup | Content Clipper</title>
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -20,14 +20,24 @@
   </header>
   <main id="content" class="wrap document">
     <h1>TikTok setup</h1>
-    <p class="lead">Connect your profile, choose a clip and finish publishing from TikTok.</p>
+    <p class="lead">Choose where you want to review the post. You can finish a draft in TikTok or confirm a Direct Post in Content Clipper before its scheduled time.</p>
+    <section>
+      <h2>Install on Windows</h2>
+      <p><a href="https://github.com/danyapro2003/content_maker/releases/download/v5-tiktok-direct-preview.1/Content-Clipper-Windows-x64.zip">Download the Windows x64 ZIP</a>, extract the entire folder and open <code>content_clipper_highlights_v5.exe</code>. Install Python 3.9 or later and enable the <code>python</code> command on PATH for the upload queue. You can test with an existing MP4.</p>
+    </section>
     <section>
       <h2>Connect your profile</h2>
-      <p>In Content Clipper, open the scheduling tab, choose Connect account and select TikTok. Enter the client key and client secret from your TikTok developer app. Content Clipper opens TikTok in your browser, where you choose a profile and approve access. Repeat for each profile you want to connect.</p>
+      <p>This build uses your own TikTok developer app. Configure Login Kit for Desktop with the redirect URI <code>http://127.0.0.1:48765/callback/</code> and add the Content Posting API. Inbox uploads use <code>video.upload</code>. For Direct Post, enable Direct Post and request <code>video.publish</code>.</p>
+      <p>Open «Отложенная загрузка» → «Подключить аккаунт» → TikTok. Select the posting mode, enter your app credentials locally and authorize your profile in the browser. When connecting Direct Post, you can reuse app credentials already saved on this computer.</p>
     </section>
     <section>
       <h2>Schedule an upload</h2>
       <p>Choose a finished MP4, select a connected TikTok account and set the time. Keep Content Clipper running for scheduled uploads. If it is closed at the scheduled time, it resumes the queue the next time you open it.</p>
+    </section>
+    <section>
+      <h2>Schedule a Direct Post</h2>
+      <p>In Direct Post mode, preview the clip, check the account, edit the caption, choose visibility, set interactions and disclose any commercial content. Confirm to queue the post. The app sends it at the scheduled time and checks the processing result with TikTok.</p>
+      <p>For a developer app awaiting audit, use a private test account and select <code>SELF_ONLY</code>. Public posting depends on TikTok granting access to that developer app. See <a href="https://developers.tiktok.com/docs/en/content-sharing-guidelines">TikTok’s Direct Post guidelines</a>.</p>
     </section>
     <section>
       <h2>Publish the draft</h2>
